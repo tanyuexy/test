@@ -1,0 +1,2323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>输电线路故障案例智能匹配系统</title>
+  <!-- 引入外部资源 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.8.5/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  
+  <!-- Tailwind 配置 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#165DFF',
+            success: '#00B42A',
+            warning: '#FF7D00',
+            danger: '#F53F3F',
+            gray: {
+              50: '#F9FAFB',
+              100: '#F3F4F6',
+              200: '#E5E7EB',
+              300: '#D1D5DB',
+              400: '#9CA3AF',
+              500: '#6B7280',
+              600: '#4B5563',
+              700: '#374151',
+              800: '#1F2937',
+              900: '#111827',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      }
+    }
+  </script>
+  
+  <style>
+    /* 全局样式 */
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      scroll-behavior: smooth;
+    }
+    
+    /* 案例卡片悬停效果 */
+    .case-card {
+      transition: all 0.3s ease;
+    }
+    .case-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+    }
+    
+    /* 图谱节点样式 */
+    .node {
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .node:hover {
+      stroke: #165DFF;
+      stroke-width: 2px;
+      transform: scale(1.05);
+    }
+    .link {
+      stroke: #CBD5E1;
+      stroke-opacity: 0.6;
+    }
+    .link.highlight {
+      stroke: #165DFF;
+      stroke-opacity: 1;
+      stroke-width: 2px;
+    }
+    
+    /* 加载动画 */
+    .loader {
+      border-top-color: #165DFF;
+      animation: spinner 0.8s linear infinite;
+    }
+    @keyframes spinner {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    /* 淡入动画 */
+    .fade-in {
+      animation: fadeIn 0.5s ease-in-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+
+<body class="bg-gray-50 text-gray-800">
+  <!-- 顶部导航 -->
+  <header class="bg-white shadow-sm fixed top-0 left-0 right-0 z-50">
+    <div class="container mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-lg bg-primary flex items-center justify-center">
+          <i class="fa fa-bolt text-white text-xl"></i>
+        </div>
+        <h1 class="text-xl font-bold text-primary">输电线路故障案例匹配系统</h1>
+      </div>
+      <div class="hidden md:flex items-center space-x-6">
+        <a href="#" class="text-primary font-medium">首页</a>
+        <a href="#case-library" class="text-gray-600 hover:text-primary transition-colors">案例库</a>
+        <a href="#match-result" class="text-gray-600 hover:text-primary transition-colors">匹配结果</a>
+        <a href="#solution" class="text-gray-600 hover:text-primary transition-colors">解决方案</a>
+      </div>
+      <button class="md:hidden text-gray-600" id="mobile-menu-btn">
+        <i class="fa fa-bars text-xl"></i>
+      </button>
+    </div>
+    <!-- 移动端菜单 -->
+    <div class="md:hidden hidden bg-white border-t" id="mobile-menu">
+      <div class="px-4 py-2 space-y-2">
+        <a href="#" class="block py-2 text-primary font-medium">首页</a>
+        <a href="#case-library" class="block py-2 text-gray-600 hover:text-primary">案例库</a>
+        <a href="#match-result" class="block py-2 text-gray-600 hover:text-primary">匹配结果</a>
+        <a href="#solution" class="block py-2 text-gray-600 hover:text-primary">解决方案</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主内容区 -->
+  <main class="container mx-auto px-4 pt-24 pb-16">
+  <!-- 查找框 -->
+  <div class="mb-6">
+    <label for="search-input" class="block text-sm font-medium text-gray-700">查找案例</label>
+    <input id="search-input" type="text" placeholder="请输入查找内容" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors">
+  </div>
+
+    <!-- 页面标题 -->
+    <div class="text-center mb-10">
+      <h2 class="text-[clamp(1.5rem,3vw,2.5rem)] font-bold text-gray-800">输电线路故障案例智能匹配平台</h2>
+      <p class="text-gray-500 mt-2 max-w-2xl mx-auto">输入故障核心信息（类型、现象、天气、温度），系统匹配100条相似案例，推荐含位置针对性的解决方案</p>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <!-- 左侧：故障信息输入 -->
+      <div class="lg:col-span-1 space-y-6">
+        <!-- 输入表单 -->
+        <div class="bg-white rounded-xl shadow-md p-6 fade-in">
+          <h3 class="text-lg font-bold mb-4 flex items-center">
+            <i class="fa fa-plus-square text-primary mr-2"></i>输入故障信息
+          </h3>
+          
+          <form id="fault-form" class="space-y-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">故障类型 <span class="text-danger">*</span></label>
+              <select id="fault-type" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors">
+                <option value="">请选择故障类型</option>
+                <option value="lightning">雷击故障</option>
+                <option value="icing">覆冰故障</option>
+                <option value="galloping">舞动故障</option>
+                <option value="external">外力破坏</option>
+                <option value="aging">设备老化</option>
+                <option value="other">其他故障</option>
+              </select>
+            </div>
+            
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">线路名称（非必填）</label>
+              <select id="line-name" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors">
+                <option value="">请选择或输入特高压线路（可选）</option>
+                <option value="锡盟-上海1000kV特高压交流线路">锡盟-上海1000kV特高压交流线路</option>
+                <option value="淮南-南京-上海1000kV特高压交流线路">淮南-南京-上海1000kV特高压交流线路</option>
+                <option value="苏通GIL综合管廊特高压线路">苏通GIL综合管廊特高压线路</option>
+                <option value="上海-皖南1000kV特高压交流线路">上海-皖南1000kV特高压交流线路</option>
+                <option value="华东特高压交流环网上海段">华东特高压交流环网上海段</option>
+                <option value="锦屏-苏南±800kV特高压直流线路（上海段）">锦屏-苏南±800kV特高压直流线路（上海段）</option>
+                <option value="上海南桥特高压变电站配套线路">上海南桥特高压变电站配套线路</option>
+                <option value="上海练塘特高压变电站配套线路">上海练塘特高压变电站配套线路</option>
+                <option value="酒泉-湖南±800kV特高压直流线路（上海受端）">酒泉-湖南±800kV特高压直流线路（上海受端）</option>
+                <option value="上海-杭州1000kV特高压交流线路">上海-杭州1000kV特高压交流线路</option>
+                <option value="复奉±800kV特高压直流线路">复奉±800kV特高压直流线路</option>
+              </select>
+            </div>
+            
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">故障位置（非必填）</label>
+              <input type="text" id="fault-location" placeholder="例如：南桥变电站附近302号杆塔（可选）" 
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors">
+            </div>
+            
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">故障现象描述 <span class="text-danger">*</span></label>
+              <textarea id="fault-desc" rows="3" placeholder="请详细描述故障现象、特征（如：线路跳闸，A相接地，台风天气导致树木倒伏）" 
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors"></textarea>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">天气状况 <span class="text-danger">*</span></label>
+                <select id="weather" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors">
+                  <option value="">请选择</option>
+                  <option value="sunny">晴天</option>
+                  <option value="rainy">雨天</option>
+                  <option value="snowy">雪天</option>
+                  <option value="thunderstorm">雷暴</option>
+                  <option value="stormy">台风/暴雨</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">温度范围 <span class="text-danger">*</span></label>
+                <select id="temperature" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-colors">
+                  <option value="">请选择</option>
+                  <option value="-20~-10">-20~-10℃</option>
+                  <option value="-10~0">-10~0℃</option>
+                  <option value="0~10">0~10℃</option>
+                  <option value="10~20">10~20℃</option>
+                  <option value="20+">20℃以上</option>
+                </select>
+              </div>
+            </div>
+            
+            <button type="button" id="match-btn" class="w-full py-3 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium shadow-md hover:shadow-lg flex items-center justify-center">
+              <i class="fa fa-search mr-2"></i> 智能匹配相似案例
+            </button>
+          </form>
+        </div>
+        
+        <!-- 案例库统计 -->
+        <div class="bg-white rounded-xl shadow-md p-6" id="case-library">
+          <h3 class="text-lg font-bold mb-4 flex items-center">
+            <i class="fa fa-database text-primary mr-2"></i>上海特高压案例库统计
+          </h3>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="bg-gray-50 rounded-lg p-3 cursor-pointer hover:bg-primary/5 transition-colors" id="total-cases-card" title="点击查看全部案例">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="text-sm text-gray-500">总案例数</p>
+                  <p class="text-2xl font-bold text-primary" id="total-cases">100</p>
+                </div>
+                
+              </div>
+            </div>
+            <div class="bg-gray-50 rounded-lg p-3">
+              <p class="text-sm text-gray-500">故障类型数</p>
+              <p class="text-2xl font-bold text-primary" id="fault-type-count">6</p>
+            </div>
+            <div class="bg-gray-50 rounded-lg p-3">
+              <p class="text-sm text-gray-500">匹配成功率</p>
+              <p class="text-2xl font-bold text-success">97.2%</p>
+            </div>
+            <div class="bg-gray-50 rounded-lg p-3">
+              <p class="text-sm text-gray-500">覆盖线路数</p>
+              <p class="text-2xl font-bold text-primary" id="line-count">11</p>
+            </div>
+          </div>
+          
+          <h4 class="font-medium mt-5 mb-3">案例类型分布</h4>
+          <div id="case-type-distribution" class="space-y-2"></div>
+        </div>
+      </div>
+      
+      <!-- 中间：基因图谱可视化 -->
+      <div class="lg:col-span-1">
+        <div class="bg-white rounded-xl shadow-md p-6 h-full">
+          <h3 class="text-lg font-bold mb-4 flex items-center">
+            <i class="fa fa-sitemap text-primary mr-2"></i>故障基因图谱
+          </h3>
+          <p class="text-sm text-gray-500 mb-4">匹配依据：故障类型、故障现象、天气状况、温度范围</p>
+          
+          <div class="h-[450px] w-full relative border border-gray-200 rounded-lg bg-gray-50 overflow-hidden">
+            <!-- 图谱容器 -->
+            <div id="gene-map" class="w-full h-full"></div>
+            
+            <!-- 加载提示 -->
+            <div id="map-loading" class="absolute inset-0 flex items-center justify-center bg-white/80 hidden">
+              <div class="flex flex-col items-center">
+                <div class="w-12 h-12 border-4 border-gray-200 rounded-full loader mb-3"></div>
+                <p class="text-gray-600">图谱生成中...</p>
+              </div>
+            </div>
+            
+            <!-- 图谱说明 -->
+            <div class="absolute bottom-3 left-3 bg-white/90 p-2 rounded-lg text-xs shadow-sm">
+              <p class="font-medium mb-1">图谱说明：</p>
+              <div class="flex items-center space-x-2 flex-wrap">
+                <span class="flex items-center"><span class="w-2 h-2 bg-primary rounded-full mr-1"></span>当前案例</span>
+                <span class="flex items-center"><span class="w-2 h-2 bg-success rounded-full mr-1"></span>匹配案例</span>
+                <span class="flex items-center"><span class="w-2 h-2 bg-gray-400 rounded-full mr-1"></span>故障类型</span>
+                <span class="flex items-center"><span class="w-2 h-2 bg-warning rounded-full mr-1"></span>环境因素</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="mt-4 grid grid-cols-2 gap-3">
+            <div class="bg-primary/5 p-3 rounded-lg">
+              <p class="text-sm text-gray-500">最高匹配度</p>
+              <p class="text-xl font-bold text-primary" id="max-similarity">--</p>
+            </div>
+            <div class="bg-warning/5 p-3 rounded-lg">
+              <p class="text-sm text-gray-500">匹配案例数</p>
+              <p class="text-xl font-bold text-warning" id="matched-count">0</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 右侧：匹配结果和解决方案 -->
+      <div class="lg:col-span-1 space-y-6">
+        <!-- 匹配结果 -->
+        <div class="bg-white rounded-xl shadow-md p-6" id="match-result">
+          <h3 class="text-lg font-bold mb-4 flex items-center">
+            <i class="fa fa-search text-primary mr-2"></i>相似案例匹配结果
+          </h3>
+          
+          <!-- 无结果状态 -->
+          <div id="no-result" class="flex flex-col items-center justify-center py-10 text-gray-500">
+            <i class="fa fa-search fa-2x mb-3"></i>
+            <p>请输入故障核心信息并点击匹配按钮</p>
+          </div>
+          
+          <!-- 匹配结果列表 -->
+          <div id="result-list" class="hidden max-h-[350px] overflow-y-auto pr-1 space-y-3">
+            <!-- 结果将由JS动态生成 -->
+          </div>
+        </div>
+        
+        <!-- 解决方案 -->
+        <div class="bg-white rounded-xl shadow-md p-6 hidden" id="solution">
+          <h3 class="text-lg font-bold mb-4 flex items-center">
+            <i class="fa fa-lightbulb-o text-warning mr-2"></i>推荐解决方案
+          </h3>
+          
+          <div id="solution-content" class="space-y-4">
+            <!-- 解决方案将由JS动态生成 -->
+          </div>
+          
+          <div class="mt-4 pt-4 border-t border-gray-100 flex justify-center">
+            <button id="download-solution-btn" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors flex items-center">
+              <i class="fa fa-download mr-2"></i>下载完整方案
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 全部案例正常展示区 -->
+  <section id="all-cases-section" class="container mx-auto px-4 pb-16 hidden">
+    <div class="bg-white rounded-2xl shadow-md overflow-hidden fade-in border border-gray-100">
+      <div class="px-6 py-5 border-b border-gray-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <h3 class="text-xl font-bold text-gray-800 flex items-center">
+            <i class="fa fa-list-alt text-primary mr-2"></i>全部案例列表
+          </h3>
+          <p class="text-sm text-gray-500 mt-1">点击顶部“案例库”导航后在页面内直接展开显示</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="upload-case-btn-inline" type="button" class="px-3 py-2 rounded-lg bg-primary text-white text-sm hover:bg-primary/90 transition-colors flex items-center">
+            <i class="fa fa-upload mr-2"></i>上传单个案例
+          </button>
+          <button id="hide-all-cases-section-btn" type="button" class="px-3 py-2 rounded-lg border border-gray-300 text-gray-600 text-sm hover:border-primary hover:text-primary transition-colors flex items-center">
+            <i class="fa fa-chevron-up mr-2"></i>收起列表
+          </button>
+        </div>
+      </div>
+      <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <p class="text-sm text-gray-600">当前案例库总量：<span class="font-bold text-primary" id="inline-case-count">100</span> 条</p>
+          <div class="text-xs text-gray-400 mt-1">支持单个案例查看、上传、下载、删除</div>
+        </div>
+        <div class="text-xs text-gray-400">此区域为页面内正常展示，不再使用弹窗</div>
+      </div>
+      <div id="all-cases-inline-list" class="p-6 grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <!-- 全部案例由 JS 动态生成 -->
+      </div>
+    </div>
+  </section>
+
+  <!-- 全部案例弹窗 -->
+  <div id="all-cases-modal" class="fixed inset-0 bg-gray-900/50 z-[60] hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-6xl max-h-[85vh] rounded-2xl shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-gray-800 flex items-center">
+            <i class="fa fa-list-alt text-primary mr-2"></i>全部案例列表
+          </h3>
+          <p class="text-sm text-gray-500 mt-1">展示系统内全部故障案例，可滚动浏览</p>
+        </div>
+        <button id="close-all-cases-modal" class="w-10 h-10 rounded-full hover:bg-gray-100 text-gray-500 hover:text-gray-700 transition-colors">
+          <i class="fa fa-times text-lg"></i>
+        </button>
+      </div>
+      <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <p class="text-sm text-gray-600">当前案例库总量：<span class="font-bold text-primary" id="modal-case-count">100</span> 条</p>
+          <div class="text-xs text-gray-400 mt-1">支持单个案例查看、上传、下载、删除</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="upload-case-btn" type="button" class="px-3 py-2 rounded-lg bg-primary text-white text-sm hover:bg-primary/90 transition-colors flex items-center">
+            <i class="fa fa-upload mr-2"></i>上传单个案例
+          </button>
+          <input id="upload-case-input" type="file" accept=".json,application/json" class="hidden">
+          <div class="text-xs text-gray-400">点击右上角关闭，或点击遮罩区域退出</div>
+        </div>
+      </div>
+      <div id="all-cases-list" class="p-6 overflow-y-auto max-h-[calc(85vh-132px)] grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <!-- 全部案例由 JS 动态生成 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 单个案例详情弹窗 -->
+  <div id="case-detail-modal" class="fixed inset-0 bg-gray-900/60 z-[70] hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl max-h-[88vh] rounded-2xl shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between gap-4">
+        <div>
+          <h3 class="text-lg font-bold text-gray-800 flex items-center" id="case-detail-title">
+            <i class="fa fa-file-text-o text-primary mr-2"></i>案例详情
+          </h3>
+          <p class="text-sm text-gray-500 mt-1">可对当前案例执行下载或删除操作</p>
+        </div>
+        <button id="close-case-detail-modal" class="w-10 h-10 rounded-full hover:bg-gray-100 text-gray-500 hover:text-gray-700 transition-colors">
+          <i class="fa fa-times text-lg"></i>
+        </button>
+      </div>
+      <div id="case-detail-content" class="p-6 overflow-y-auto max-h-[calc(88vh-146px)]">
+        <!-- 单个案例详情由 JS 动态生成 -->
+      </div>
+      <div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex flex-wrap justify-end gap-3">
+        <button id="case-detail-download-btn" type="button" class="px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors flex items-center">
+          <i class="fa fa-download mr-2"></i>下载案例
+        </button>
+        <button id="case-detail-delete-btn" type="button" class="px-4 py-2 rounded-lg bg-danger text-white hover:bg-danger/90 transition-colors flex items-center">
+          <i class="fa fa-trash mr-2"></i>删除案例
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增案例表单弹窗 -->
+  <div id="add-case-modal" class="fixed inset-0 bg-gray-900/60 z-[80] hidden flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-3xl max-h-[90vh] rounded-2xl shadow-2xl overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between gap-4">
+        <div>
+          <h3 class="text-lg font-bold text-gray-800 flex items-center">
+            <i class="fa fa-plus-circle text-primary mr-2"></i>新增案例
+          </h3>
+          <p class="text-sm text-gray-500 mt-1">填写案例信息，点击保存添加到案例库</p>
+        </div>
+        <button id="close-add-case-modal" class="w-10 h-10 rounded-full hover:bg-gray-100 text-gray-500 hover:text-gray-700 transition-colors">
+          <i class="fa fa-times text-lg"></i>
+        </button>
+      </div>
+      <div class="p-6 overflow-y-auto max-h-[calc(90vh-146px)]">
+        <form id="add-case-form" class="space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">故障类型 <span class="text-danger">*</span></label>
+              <select name="faultType" id="add-case-fault-type" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" required>
+                <option value="">请选择故障类型</option>
+                <option value="lightning">雷击故障</option>
+                <option value="external">外力破坏</option>
+                <option value="aging">设备老化</option>
+                <option value="icing">覆冰故障</option>
+                <option value="galloping">舞动故障</option>
+                <option value="other">其他故障</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">线路名称 <span class="text-danger">*</span></label>
+              <input type="text" name="lineName" id="add-case-line-name" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="请输入线路名称" required>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">故障位置 <span class="text-danger">*</span></label>
+              <input type="text" name="faultLocation" id="add-case-fault-location" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="请输入故障位置" required>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">天气状况 <span class="text-danger">*</span></label>
+              <select name="weather" id="add-case-weather" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" required>
+                <option value="">请选择天气状况</option>
+                <option value="sunny">晴天</option>
+                <option value="rainy">雨天</option>
+                <option value="thunderstorm">雷暴</option>
+                <option value="stormy">大风</option>
+                <option value="snowy">雪天</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">温度范围 <span class="text-danger">*</span></label>
+              <select name="temperature" id="add-case-temperature" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" required>
+                <option value="">请选择温度范围</option>
+                <option value="-10~0">-10℃ ~ 0℃</option>
+                <option value="0~10">0℃ ~ 10℃</option>
+                <option value="10~20">10℃ ~ 20℃</option>
+                <option value="20+">20℃以上</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">故障现象描述 <span class="text-danger">*</span></label>
+            <textarea name="faultDesc" id="add-case-fault-desc" rows="4" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="请详细描述故障现象" required></textarea>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">关键词（用逗号分隔）</label>
+            <input type="text" name="keywords" id="add-case-keywords" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="例如：跳闸, 绝缘子击穿, 雷电活动">
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">电压等级</label>
+              <input type="text" name="voltage" id="add-case-voltage" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="例如：500kV">
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">故障距离</label>
+              <input type="text" name="distance" id="add-case-distance" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="例如：12.5km">
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">故障相别</label>
+              <input type="text" name="faultPhase" id="add-case-fault-phase" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="例如：A相">
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">跳闸时间</label>
+              <input type="text" name="tripTime" id="add-case-trip-time" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="例如：2024-01-01 10:30">
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex flex-wrap justify-end gap-3">
+        <button id="add-case-cancel-btn" type="button" class="px-4 py-2 rounded-lg border border-gray-300 text-gray-600 hover:border-primary hover:text-primary transition-colors">
+          取消
+        </button>
+        <button id="add-case-save-btn" type="submit" form="add-case-form" class="px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors">
+          保存案例
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 页脚 -->
+  <footer class="bg-white border-t border-gray-200 py-6">
+    <div class="container mx-auto px-4 text-center text-gray-500 text-sm">
+      <p>© 2025 输电线路故障案例智能匹配系统 | 仅供演示使用</p>
+    </div>
+  <footer class="bg-white border-t border-gray-200 py-6">
+    <div class="container mx-auto px-4 text-center text-gray-500 text-sm">
+      <p>© 2025 输电线路故障案例智能匹配系统 | 仅供演示使用</p>
+    </div>
+  </footer>
+  <script>
+    
+  document.getElementById('search-input').addEventListener('input', function() {
+    const searchTerm = this.value.toLowerCase();
+    const caseCards = document.querySelectorAll('.case-card');
+    
+    caseCards.forEach(card => {
+      const cardText = card.innerText.toLowerCase();
+      if (cardText.includes(searchTerm)) {
+        card.classList.add('bg-yellow-100'); // 黄色高亮
+      } else {
+        card.classList.remove('bg-yellow-100');
+      }
+    });
+  });
+
+  </script>
+
+
+  <script>
+
+  // ====================== FP-Growth算法核心实现 ======================
+// 1.1 定义FP树节点结构
+class FPNode {
+  constructor(item, count, parent) {
+    this.item = item;       // 节点项（故障特征：如"雷击"、"雷暴"、"20℃以上"）
+    this.count = count;     // 项出现次数
+    this.parent = parent;   // 父节点
+    this.children = {};     // 子节点（key: 项名, value: FPNode）
+    this.next = null;       // 相同项的下一个节点（用于构建项头表）
+  }
+  
+  // 增加节点计数
+  increment(count) {
+    this.count += count;
+  }
+}
+
+// 1.2 构建FP树
+function buildFPTree(dataset, minSupport) {
+  // 第一步：统计项的支持度，过滤低支持度项
+  const itemCount = {};
+  for (const transaction of dataset) {
+    for (const item of transaction) {
+      itemCount[item] = (itemCount[item] || 0) + 1;
+    }
+  }
+  
+  // 过滤低于最小支持度的项，生成频繁1项集
+  const freqItemSet = {};
+  for (const [item, count] of Object.entries(itemCount)) {
+    if (count >= minSupport) {
+      freqItemSet[item] = count;
+    }
+  }
+  
+  // 无频繁项则返回空
+  if (Object.keys(freqItemSet).length === 0) return { tree: null, headerTable: {} };
+  
+  // 构建项头表（记录项的总计数+节点链表）
+  const headerTable = {};
+  for (const item of Object.keys(freqItemSet)) {
+    headerTable[item] = { count: freqItemSet[item], nodeLink: null };
+  }
+  
+  // 第二步：构建FP树
+  const root = new FPNode(null, 1, null);
+  for (const transaction of dataset) {
+    // 过滤事务中的非频繁项，并按支持度降序排序
+    const filteredItems = transaction
+      .filter(item => freqItemSet[item])
+      .sort((a, b) => freqItemSet[b] - freqItemSet[a]);
+    
+    if (filteredItems.length > 0) {
+      insertTree(filteredItems, root, headerTable, 1);
+    }
+  }
+  
+  return { tree: root, headerTable };
+}
+
+// 1.3 插入事务到FP树
+function insertTree(items, treeNode, headerTable, count) {
+  const firstItem = items[0];
+  // 子节点已存在则计数+count
+  if (firstItem in treeNode.children) {
+    treeNode.children[firstItem].increment(count);
+  } else {
+    // 新建子节点
+    treeNode.children[firstItem] = new FPNode(firstItem, count, treeNode);
+    // 更新项头表的节点链表
+    if (headerTable[firstItem].nodeLink === null) {
+      headerTable[firstItem].nodeLink = treeNode.children[firstItem];
+    } else {
+      let currentNode = headerTable[firstItem].nodeLink;
+      while (currentNode.next !== null) {
+        currentNode = currentNode.next;
+      }
+      currentNode.next = treeNode.children[firstItem];
+    }
+  }
+  
+  // 递归插入剩余项
+  if (items.length > 1) {
+    insertTree(items.slice(1), treeNode.children[firstItem], headerTable, count);
+  }
+}
+
+// 1.4 挖掘FP树，生成频繁项集
+function mineFPTree(headerTable, minSupport, prefix, freqItemList) {
+  // 按支持度升序遍历项头表
+  const items = Object.keys(headerTable).sort((a, b) => headerTable[a].count - headerTable[b].count);
+  
+  for (const item of items) {
+    const newFreqSet = [...prefix, item];
+    // 记录频繁项集（格式：{ items: ['雷击','雷暴'], count: 25 }）
+    freqItemList.push({
+      items: newFreqSet,
+      count: headerTable[item].count
+    });
+    
+    // 构建条件模式基
+    const condPattBases = {};
+    let currentNode = headerTable[item].nodeLink;
+    while (currentNode !== null) {
+      const path = [];
+      let parentNode = currentNode.parent;
+      // 回溯父节点，生成路径（不包含根节点）
+      while (parentNode.parent !== null) {
+        path.push(parentNode.item);
+        parentNode = parentNode.parent;
+      }
+      if (path.length > 0) {
+        condPattBases[currentNode.count] = path;
+      }
+      currentNode = currentNode.next;
+    }
+    
+    // 构建条件FP树
+    const condDataset = [];
+    for (const [count, path] of Object.entries(condPattBases)) {
+      for (let i = 0; i < parseInt(count); i++) {
+        condDataset.push(path);
+      }
+    }
+    
+    const { tree: condTree, headerTable: condHeaderTable } = buildFPTree(condDataset, minSupport);
+    // 递归挖掘条件FP树
+    if (condHeaderTable !== null && Object.keys(condHeaderTable).length > 0) {
+      mineFPTree(condHeaderTable, minSupport, newFreqSet, freqItemList);
+    }
+  }
+}
+
+// 1.5 生成关联规则（置信度过滤）
+function generateAssociationRules(freqItemList, minConf, ruleList) {
+  for (const freqSet of freqItemList) {
+    if (freqSet.items.length > 1) {
+      // 生成所有非空真子集
+      const subsets = getSubsets(freqSet.items);
+      for (const subset of subsets) {
+        const complement = freqSet.items.filter(item => !subset.includes(item));
+        if (complement.length === 0) continue;
+        
+        // 计算置信度：conf = 频繁项集支持度 / 子集支持度
+        const subsetCount = freqItemList.find(f => 
+          f.items.sort().join(',') === subset.sort().join(',')
+        )?.count || 0;
+        const conf = subsetCount > 0 ? freqSet.count / subsetCount : 0;
+        
+        if (conf >= minConf) {
+          ruleList.push({
+            antecedent: subset,    // 前件（条件：如['雷击','雷暴']）
+            consequent: complement,// 后件（结果：如['跳闸']）
+            support: freqSet.count,// 支持度
+            confidence: conf       // 置信度
+          });
+        }
+      }
+    }
+  }
+}
+
+// 1.6 辅助函数：生成所有非空真子集
+function getSubsets(arr) {
+  const subsets = [];
+  const n = arr.length;
+  // 位运算生成子集（1 ~ 2^n - 2 排除空集和全集）
+  for (let i = 1; i < (1 << n) - 1; i++) {
+    const subset = [];
+    for (let j = 0; j < n; j++) {
+      if (i & (1 << j)) {
+        subset.push(arr[j]);
+      }
+    }
+    subsets.push(subset);
+  }
+  return subsets;
+}
+
+// 1.7 FP-Growth匹配核心函数（输入故障特征，返回匹配案例）
+function matchCaseByFPGrowth(inputFeatures, caseLibrary, minSupport = 2, minConf = 0.7) {
+  // 步骤1：将案例库转换为FP-Growth所需的事务数据集
+  const dataset = caseLibrary.map(caseItem => {
+    // 提取案例的特征项（故障类型+关键词+天气+温度+线路）
+    const features = [
+      faultTypeMap[caseItem.faultType],  // 故障类型（如"雷击故障"）
+      ...caseItem.keywords,              // 关键词（如["雷击","雷暴"]）
+      weatherMap[caseItem.weather],      // 天气（如"雷暴"）
+      tempMap[caseItem.temperature],     // 温度（如"20℃以上"）
+      caseItem.lineName.split('（')[0]   // 线路名称（简化）
+    ];
+    return features.filter(Boolean); // 过滤空值
+  });
+  
+  // 步骤2：构建FP树并挖掘频繁项集
+  const { tree, headerTable } = buildFPTree(dataset, minSupport);
+  const freqItemList = [];
+  if (tree) {
+    mineFPTree(headerTable, minSupport, [], freqItemList);
+  }
+  
+  // 步骤3：生成关联规则
+  const ruleList = [];
+  generateAssociationRules(freqItemList, minConf, ruleList);
+  
+  // 步骤4：基于关联规则匹配案例
+  const matchedCases = [];
+  for (const caseItem of caseLibrary) {
+    // 提取当前案例的特征项
+    const caseFeatures = [
+      faultTypeMap[caseItem.faultType],
+      ...caseItem.keywords,
+      weatherMap[caseItem.weather],
+      tempMap[caseItem.temperature],
+      caseItem.lineName.split('（')[0]
+    ].filter(Boolean);
+    
+    // 计算匹配得分（匹配的关联规则数 + 置信度加权）
+    let score = 0;
+    for (const rule of ruleList) {
+      // 前件匹配输入特征，后件匹配案例特征 → 加分
+      const antecedentMatch = rule.antecedent.every(item => inputFeatures.includes(item));
+      const consequentMatch = rule.consequent.every(item => caseFeatures.includes(item));
+      if (antecedentMatch && consequentMatch) {
+        score += rule.confidence * 100; // 置信度转百分比作为得分权重
+      }
+    }
+    
+    // 基础匹配：输入特征与案例特征的交集数
+    const intersection = inputFeatures.filter(item => caseFeatures.includes(item)).length;
+    score += intersection * 10; // 基础分（每匹配1个特征+10分）
+    
+    if (score > 0) {
+      matchedCases.push({
+        ...caseItem,
+        similarity: (score / (inputFeatures.length * 10 + 100) * 100).toFixed(2) + '%', // 归一化相似度
+        score: score
+      });
+    }
+  }
+  
+  // 步骤5：按得分降序排序，返回前100条
+  return matchedCases.sort((a, b) => b.score - a.score).slice(0, 100);
+}
+
+
+    // ====================== 1. 上海特高压100条案例库构建 ======================
+    // 基础配置：字典映射
+    const faultTypeMap = {
+      lightning: '雷击故障',
+      icing: '覆冰故障',
+      galloping: '舞动故障',
+      external: '外力破坏',
+      aging: '设备老化',
+      other: '其他故障'
+    };
+    
+    const weatherMap = {
+      sunny: '晴天',
+      rainy: '雨天',
+      snowy: '雪天',
+      thunderstorm: '雷暴',
+      stormy: '台风/暴雨'
+    };
+    
+    const tempMap = {
+      '-20~-10': '-20~-10℃',
+      '-10~0': '-10~0℃',
+      '0~10': '0~10℃',
+      '10~20': '10~20℃',
+      '20+': '20℃以上'
+    };
+    
+    // 上海特高压线路列表（新增复奉线）
+    const shanghaiLines = [
+      '锡盟-上海1000kV特高压交流线路',
+      '淮南-南京-上海1000kV特高压交流线路',
+      '苏通GIL综合管廊特高压线路',
+      '上海-皖南1000kV特高压交流线路',
+      '华东特高压交流环网上海段',
+      '锦屏-苏南±800kV特高压直流线路（上海段）',
+      '上海南桥特高压变电站配套线路',
+      '上海练塘特高压变电站配套线路',
+      '酒泉-湖南±800kV特高压直流线路（上海受端）',
+      '上海-杭州1000kV特高压交流线路',
+      '复奉±800kV特高压直流线路' // 新增复奉线
+    ];
+    
+    // 故障描述模板（按故障类型分类，结合上海地区特点）
+    const faultDescTemplates = {
+      lightning: [
+        '线路跳闸，故障录波显示A相接地故障特征，故障前有强雷暴天气，上海地区夏季雷阵雨频发',
+        '遭遇强雷暴天气，线路发生B相接地故障，重合闸成功，故障持续时间约280ms，瞬时风速达15m/s',
+        '雷暴天气导致线路绝缘子闪络，A相接地故障，故障点位于变电站出口附近，周边无遮挡物',
+        '强对流天气伴随雷电，线路发生相间短路故障，重合闸失败，故障录波显示雷电侵入波特征',
+        '上海沿海地区雷暴天气，线路跳闸，故障点检测到绝缘子破损，雷击痕迹明显'
+      ],
+      external: [
+        '施工机械误碰导线，导致线路单相接地故障，重合闸成功，故障点位于上海郊区施工路段',
+        '台风天气导致树木倒伏接触导线，引发线路短路故障，重合闸失败，涉及绿化树木清理',
+        '建筑垃圾堆放线路通道，大风天气导致异物搭接导线，线路跳闸，属于违章堆积隐患',
+        '上海城市建设施工中，吊车误碰线路金具，导致线路停运，故障点位于城郊结合部',
+        '风筝线缠绕导线，引发单相接地故障，重合闸成功，故障点位于上海近郊休闲区域',
+        '高速公路扩建施工，机械挖掘破坏地下电缆，导致特高压配套线路故障',
+        '广告牌倒伏侵入线路通道，造成线路短路，故障点位于上海城区边缘线路',
+        '农业种植机械误碰线路拉线，导致杆塔倾斜，线路停运'
+      ],
+      aging: [
+        '绝缘子老化导致绝缘性能下降，发生闪络故障，重合闸成功，该线路已运行12年',
+        '导线接头老化发热，导致线路跳闸，故障录波显示电阻性故障特征，接头氧化严重',
+        '避雷器老化失效，雷暴天气下未能起到保护作用，导致线路跳闸',
+        '绝缘子串老化破损，雨后发生闪络故障，重合闸成功，需批量更换老化绝缘子',
+        '金具锈蚀老化，导致导线连接松动，发热故障，故障点位于沿海高湿度区域',
+        '电缆终端头老化，绝缘性能下降，发生击穿故障，重合闸失败',
+        '隔离开关老化卡涩，导致操作故障，影响线路供电恢复'
+      ],
+      icing: [
+        '低温雨雪天气导致线路覆冰，厚度达12mm，线路发生相间短路故障，重合闸失败',
+        '持续低温导致线路覆冰，覆冰厚度8mm，导线舞动引发故障，重合闸成功',
+        '上海冬季罕见低温天气，线路覆冰导致绝缘子闪络，故障点位于高架区段',
+        '雨夹雪天气导致线路覆冰，金具覆冰脱落引发导线振动，故障跳闸',
+        '山区线路覆冰厚度达15mm，导致线路过载跳闸，需紧急除冰'
+      ],
+      galloping: [
+        '春季大风导致导线舞动，振幅达1.2m，金具损坏，线路跳闸，上海春季多风天气',
+        '台风外围影响，大风导致导线舞动，线路相间距离不足引发短路，重合闸失败',
+        '持续阵风导致导线舞动，绝缘子串损坏，故障点位于开阔地带线路',
+        '强对流天气伴随大风，导线舞动引发金具疲劳损坏，线路跳闸'
+      ],
+      other: [
+        '鸟类筑巢导致线路单相接地故障，重合闸成功，故障持续时间约200ms，鸟巢位于绝缘子上方',
+        '雾天导致绝缘子污闪故障，重合闸成功，上海沿海地区多雾天气',
+        '线路通道异物（塑料薄膜）缠绕，引发单相接地故障，重合闸成功',
+        '设备误操作导致线路跳闸，故障录波显示人为操作特征',
+        '电缆沟进水导致电缆绝缘受潮，发生接地故障，重合闸失败',
+        '雷击过后线路绝缘性能下降，后续降雨引发二次故障'
+      ]
+    };
+    
+    // 关键词模板（按故障类型分类）
+    const keywordTemplates = {
+      lightning: ['雷击', '雷暴', '接地故障', '跳闸', '闪络', '侵入波'],
+      external: ['外力破坏', '施工误碰', '树木倒伏', '异物', '违章', '机械', '台风'],
+      aging: ['设备老化', '绝缘子', '闪络', '发热', '锈蚀', '破损', '氧化'],
+      icing: ['覆冰', '低温', '雨雪', '短路', '除冰', '舞动'],
+      galloping: ['舞动', '大风', '金具损坏', '跳闸', '振动'],
+      other: ['鸟害', '污闪', '异物', '误操作', '进水', '二次故障']
+    };
+    
+    // 解决方案模板（按故障类型分类，预留位置处理模块）
+    const solutionTemplates = {
+      lightning: {
+        title: '雷击故障解决方案',
+        steps: [
+          '立即安排运维人员赶赴故障现场，确认故障点位置',
+          '对故障线路进行停电处理，做好安全措施',
+          '检查线路绝缘子、导线、金具等设备损坏情况',
+          '更换损坏的绝缘子串及相关设备',
+          '对故障线路进行绝缘测试和耐压试验',
+          '试验合格后，恢复线路供电'
+        ],
+        locationHandling: [
+          '若故障点位于变电站出口附近：重点检查避雷器动作情况，测试母线绝缘性能',
+          '若故障点位于沿海区域：加强绝缘子防污闪处理，增加绝缘配置',
+          '若故障点位于开阔地带：评估加装可控放电避雷针的必要性',
+          '若故障点位于树木密集区域：协调清理通道，避免二次雷击引发树木燃烧隐患'
+        ],
+        preventive: [
+          '在该区域加装线路避雷器，提高线路防雷水平',
+          '优化线路绝缘配置，增加绝缘子片数',
+          '加强线路巡检，定期检查防雷装置状态',
+          '完善雷电监测系统，提高雷电预警能力',
+          '上海地区夏季雷暴频繁，增加雷雨季节特巡次数'
+        ],
+        data: {
+          processTime: '4.0-5.5小时',
+          successRate: '98.5%',
+          personnel: '4-6人'
+        }
+      },
+      external: {
+        title: '外力破坏故障解决方案',
+        steps: [
+          '立即组织人员赶赴现场，确认故障情况',
+          '对故障线路进行停电处理',
+          '检查导线、金具、绝缘子损坏情况，进行修复或更换',
+          '清理现场安全隐患，恢复线路通道',
+          '进行绝缘测试和耐压试验',
+          '恢复线路供电，加强现场安全宣传'
+        ],
+        locationHandling: [
+          '若故障点位于施工区域：设置永久性警示标志，与施工单位签订安全协议',
+          '若故障点位于城市边缘：清理违章搭建和堆积物，加强城管联动',
+          '若故障点位于绿化区域：协调园林部门修剪高大树木，建立定期清理机制',
+          '若故障点位于交通要道：设置防撞护栏，增加夜间警示灯',
+          '若故障点位于休闲区域：加强电力设施保护宣传，禁止放风筝、无人机等活动'
+        ],
+        preventive: [
+          '加强线路通道管理，清理违章施工和堆积物',
+          '在施工密集区域设置警示标志和防护设施',
+          '开展电力设施保护宣传，提高施工单位和市民安全意识',
+          '增加线路巡视次数，重点关注上海城市建设施工区域',
+          '台风季节前清理线路通道内高大树木',
+          '与上海住建、交通部门建立联动机制，提前获取施工信息'
+        ],
+        data: {
+          processTime: '3.5-6.0小时',
+          successRate: '99.0%',
+          personnel: '3-7人'
+        }
+      },
+      aging: {
+        title: '设备老化故障解决方案',
+        steps: [
+          '调度运维人员赶赴现场，确认故障点',
+          '对故障线路进行停电操作',
+          '更换老化设备（绝缘子/接头/金具等），检查相关附属设备',
+          '对更换后的设备进行绝缘测试和性能检测',
+          '清理线路通道，消除安全隐患',
+          '恢复线路供电，加强后续监测'
+        ],
+        locationHandling: [
+          '若故障点位于沿海区域：选用防腐性能更强的设备，增加防腐涂层',
+          '若故障点位于高湿度区域：加强设备密封处理，定期除湿维护',
+          '若故障点位于高架区段：优化设备安装角度，减少雨水积聚',
+          '若故障点位于变电站内部：对周边设备进行全面老化检测，批量更换隐患部件'
+        ],
+        preventive: [
+          '建立设备全生命周期管理体系，定期评估设备状态',
+          '加强绝缘子、金具等设备巡检和测试，及时更换老化部件',
+          '上海沿海地区湿度大，加强设备防腐处理',
+          '优化设备选型，提高耐候性和使用寿命',
+          '建立设备故障预警系统，提前发现隐患',
+          '对运行超过10年的线路进行全面老化评估'
+        ],
+        data: {
+          processTime: '4.0-7.0小时',
+          successRate: '98.8%',
+          personnel: '4-8人'
+        }
+      },
+      icing: {
+        title: '覆冰故障解决方案',
+        steps: [
+          '组织除冰队伍，携带专业除冰设备赶赴现场',
+          '对故障线路进行停电，确保作业安全',
+          '采用机械除冰或融冰方式清除线路覆冰',
+          '检查绝缘子、导线、金具损坏情况，更换受损部件',
+          '测试线路绝缘性能，确保符合要求',
+          '恢复线路供电，加强后续监测'
+        ],
+        locationHandling: [
+          '若故障点位于山区线路：安装融冰装置，设置覆冰监测点',
+          '若故障点位于高架区段：采用人工除冰为主，避免机械损伤',
+          '若故障点位于迎风面：加装防覆冰罩，优化线路走向',
+          '若故障点位于变电站进出线：加强设备保温，防止覆冰脱落损坏设备'
+        ],
+        preventive: [
+          '在易覆冰区域安装线路融冰装置',
+          '优化线路设计，提高导线防覆冰能力',
+          '加强覆冰监测预警，及时发布覆冰预警信息',
+          '上海冬季低温天气较少，重点关注山区和高架线路',
+          '在冬季低温期增加线路特巡次数'
+        ],
+        data: {
+          processTime: '6.0-8.5小时',
+          successRate: '96.2%',
+          personnel: '6-9人'
+        }
+      },
+      galloping: {
+        title: '舞动故障解决方案',
+        steps: [
+          '快速调度运维人员赶赴故障现场',
+          '执行停电操作，设置安全防护措施',
+          '检查导线舞动情况及金具、绝缘子损坏程度',
+          '更换损坏部件，调整导线张力',
+          '安装防舞动装置，抑制导线舞动',
+          '进行线路参数测试，确保符合运行要求'
+        ],
+        locationHandling: [
+          '若故障点位于开阔地带：加装相间间隔棒，增加导线阻尼',
+          '若故障点位于平原区域：优化导线分裂方式，减少气动不稳定',
+          '若故障点位于风口区域：调整杆塔布置，避开强风通道',
+          '若故障点位于跨越河段：采用抗舞动导线，增加防舞装置密度'
+        ],
+        preventive: [
+          '在易舞动线段安装防舞动装置',
+          '优化导线结构，提高导线抗舞动能力',
+          '加强线路巡视，及时发现舞动隐患',
+          '建立导线舞动监测系统，实时监测舞动情况',
+          '上海台风季节前对线路进行舞动风险评估'
+        ],
+        data: {
+          processTime: '6.5-8.0小时',
+          successRate: '95.5%',
+          personnel: '7-10人'
+        }
+      },
+      other: {
+        title: '其他故障解决方案',
+        steps: [
+          '组织人员赶赴现场，确认故障具体原因',
+          '对故障线路进行停电处理',
+          '清理故障源头（鸟巢/异物/积水等）',
+          '检查设备损坏情况，必要时进行更换',
+          '安装防护装置，防止同类故障再次发生',
+          '进行绝缘测试和耐压试验，恢复线路供电'
+        ],
+        locationHandling: [
+          '若故障点位于鸟类活动频繁区域：安装防鸟刺、防鸟挡板，定期清理鸟巢',
+          '若故障点位于多雾区域：增加绝缘子清扫频次，采用防污闪绝缘子',
+          '若故障点位于电缆沟：加强防水处理，安装排水装置，定期巡检',
+          '若故障点位于人口密集区域：加强安全防护，设置隔离围栏'
+        ],
+        preventive: [
+          '在易发生鸟害的杆塔安装防鸟刺、防鸟挡板等装置',
+          '定期清理线路通道内的异物和鸟巢',
+          '加强电缆沟防水防潮处理',
+          '优化线路设计，减少异物搭接风险',
+          '加强操作人员培训，避免误操作',
+          '上海沿海地区多雾，增加绝缘子清扫频次'
+        ],
+        data: {
+          processTime: '3.0-5.0小时',
+          successRate: '99.2%',
+          personnel: '2-5人'
+        }
+      }
+    };
+    
+    // 生成100条上海特高压故障案例
+    function generateCaseLibrary() {
+      const caseLibrary = [];
+      const faultTypes = ['lightning', 'external', 'aging', 'icing', 'galloping', 'other'];
+      
+      // 按故障类型分布生成案例（外力破坏30条，雷击25条，老化20条，其他25条）
+      const typeCount = {
+        lightning: 25,
+        external: 30,
+        aging: 20,
+        icing: 8,
+        galloping: 7,
+        other: 10
+      };
+      
+      let caseId = 1;
+      
+      // 遍历每种故障类型，生成对应数量的案例
+      for (const type of faultTypes) {
+        for (let i = 0; i < typeCount[type]; i++) {
+          // 随机选择线路、故障位置、天气、温度
+          const randomLine = shanghaiLines[Math.floor(Math.random() * shanghaiLines.length)];
+          const towerNum = Math.floor(Math.random() * 500) + 1; // 1-500号杆塔
+          const faultLocation = `${randomLine.split('（')[0]}${Math.random() > 0.5 ? '南桥' : '练塘'}变电站附近${towerNum}号杆塔`;
+          
+          // 随机选择天气（结合上海气候特点）
+          const weathers = type === 'lightning' ? ['thunderstorm', 'stormy'] :
+                          type === 'icing' ? ['snowy', 'rainy'] :
+                          type === 'galloping' ? ['stormy', 'sunny'] :
+                          ['sunny', 'rainy', 'thunderstorm', 'stormy'];
+          const randomWeather = weathers[Math.floor(Math.random() * weathers.length)];
+          
+          // 随机选择温度
+          const temps = ['-10~0', '0~10', '10~20', '20+'];
+          const randomTemp = temps[Math.floor(Math.random() * temps.length)];
+          
+          // 随机选择故障描述和关键词
+          const descTemplates = faultDescTemplates[type];
+          const randomDesc = descTemplates[Math.floor(Math.random() * descTemplates.length)];
+          
+          // 随机生成关键词（从模板中选择3-4个）
+          const keywords = keywordTemplates[type];
+          const randomKeywords = [...new Set(
+            Array(Math.floor(Math.random() * 2) + 3) // 3-4个关键词
+              .fill(0)
+              .map(() => keywords[Math.floor(Math.random() * keywords.length)])
+          )];
+          
+          // 生成相似度（70%-99%随机）
+          const similarity = Math.round((Math.random() * 29 + 70) * 10) / 10;
+          
+          // 构建案例对象
+          const caseItem = {
+            id: `sh-case-${String(caseId).padStart(3, '0')}`, // 案例ID：sh-case-001 ~ sh-case-100
+            faultType: type,
+            lineName: randomLine,
+            faultLocation: faultLocation,
+            faultDesc: randomDesc,
+            weather: randomWeather,
+            temperature: randomTemp,
+            keywords: randomKeywords,
+            solution: { ...solutionTemplates[type] } // 对应故障类型的解决方案
+          };
+          
+          caseLibrary.push(caseItem);
+          caseId++;
+        }
+      }
+      
+      return caseLibrary;
+    }
+    
+    // 从localStorage加载案例库，如果没有则生成100条
+    const caseLibrary = JSON.parse(localStorage.getItem('caseLibrary')) || generateCaseLibrary();
+    
+    // 保存案例库到localStorage
+    function saveCaseLibrary() {
+      localStorage.setItem('caseLibrary', JSON.stringify(caseLibrary));
+    }
+
+    // ====================== 2. 核心交互功能实现 ======================
+    document.addEventListener('DOMContentLoaded', function() {
+      // 元素获取
+      const faultForm = document.getElementById('fault-form');
+      const matchBtn = document.getElementById('match-btn');
+      const noResult = document.getElementById('no-result');
+      const resultList = document.getElementById('result-list');
+      const solutionCard = document.getElementById('solution');
+      const solutionContent = document.getElementById('solution-content');
+      const maxSimilarity = document.getElementById('max-similarity');
+      const matchedCount = document.getElementById('matched-count');
+      const mapLoading = document.getElementById('map-loading');
+      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+      const mobileMenu = document.getElementById('mobile-menu');
+      const totalCases = document.getElementById('total-cases');
+      const totalCasesCard = document.getElementById('total-cases-card');
+      const caseLibraryNavLinks = document.querySelectorAll('a[href="#case-library"]');
+      const faultTypeCount = document.getElementById('fault-type-count');
+      const lineCount = document.getElementById('line-count');
+      const caseTypeDistribution = document.getElementById('case-type-distribution');
+      const allCasesModal = document.getElementById('all-cases-modal');
+      const allCasesList = document.getElementById('all-cases-list');
+      const allCasesSection = document.getElementById('all-cases-section');
+      const allCasesInlineList = document.getElementById('all-cases-inline-list');
+      const hideAllCasesSectionBtn = document.getElementById('hide-all-cases-section-btn');
+      const closeAllCasesModal = document.getElementById('close-all-cases-modal');
+      const modalCaseCount = document.getElementById('modal-case-count');
+      const inlineCaseCount = document.getElementById('inline-case-count');
+      const uploadCaseBtn = document.getElementById('upload-case-btn');
+      const uploadCaseBtnInline = document.getElementById('upload-case-btn-inline');
+      const uploadCaseInput = document.getElementById('upload-case-input');
+      const caseDetailModal = document.getElementById('case-detail-modal');
+      const closeCaseDetailModal = document.getElementById('close-case-detail-modal');
+      const caseDetailContent = document.getElementById('case-detail-content');
+      const caseDetailTitle = document.getElementById('case-detail-title');
+      const caseDetailDownloadBtn = document.getElementById('case-detail-download-btn');
+      const caseDetailDeleteBtn = document.getElementById('case-detail-delete-btn');
+      const addCaseModal = document.getElementById('add-case-modal');
+      const closeAddCaseModal = document.getElementById('close-add-case-modal');
+      const addCaseForm = document.getElementById('add-case-form');
+      const addCaseCancelBtn = document.getElementById('add-case-cancel-btn');
+      const addCaseSaveBtn = document.getElementById('add-case-save-btn');
+      const downloadSolutionBtn = document.getElementById('download-solution-btn');
+      let activeDetailCaseId = null;
+      let activeMatchedCase = null;
+      let activeInputCase = null;
+      
+      // 输入项元素
+      const faultType = document.getElementById('fault-type');
+      const lineName = document.getElementById('line-name');
+      const faultLocation = document.getElementById('fault-location');
+      const faultDesc = document.getElementById('fault-desc');
+      const weather = document.getElementById('weather');
+      const temperature = document.getElementById('temperature');
+
+      const reverseFaultTypeMap = Object.fromEntries(Object.entries(faultTypeMap).map(([key, value]) => [value, key]));
+      const reverseWeatherMap = Object.fromEntries(Object.entries(weatherMap).map(([key, value]) => [value, key]));
+      const reverseTempMap = Object.fromEntries(Object.entries(tempMap).map(([key, value]) => [value, key]));
+      const distributionOrder = ['lightning', 'external', 'aging', 'icing', 'galloping', 'other'];
+
+      function syncBodyScrollLock() {
+        const hasOpenModal = !allCasesModal.classList.contains('hidden') || !caseDetailModal.classList.contains('hidden');
+        document.body.classList.toggle('overflow-hidden', hasOpenModal);
+      }
+
+      function escapeHTML(value) {
+        return String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function buildKeywordsFromText(text) {
+        return [...new Set(
+          String(text || '')
+            .split(/，|,|。|；|;|、|\s+/)
+            .map(item => item.trim())
+            .filter(item => item.length > 1)
+            .slice(0, 8)
+        )];
+      }
+
+      function cloneSolutionTemplate(type) {
+        return JSON.parse(JSON.stringify(solutionTemplates[type] || solutionTemplates.other));
+      }
+
+      function normalizeStringArray(value, fallback) {
+        const result = Array.isArray(value)
+          ? value.map(item => String(item).trim()).filter(Boolean)
+          : [];
+        return result.length ? result : fallback;
+      }
+
+      function normalizeSolution(rawSolution, type) {
+        const base = cloneSolutionTemplate(type);
+        if (!rawSolution || typeof rawSolution !== 'object') {
+          return base;
+        }
+
+        const rawData = rawSolution.data || {};
+        return {
+          title: rawSolution.title || rawSolution['标题'] || base.title,
+          steps: normalizeStringArray(rawSolution.steps || rawSolution['步骤'], base.steps),
+          locationHandling: normalizeStringArray(rawSolution.locationHandling || rawSolution['位置处理'], base.locationHandling),
+          preventive: normalizeStringArray(rawSolution.preventive || rawSolution['预防措施'], base.preventive),
+          data: {
+            processTime: rawData.processTime || rawSolution['处理时间'] || base.data.processTime,
+            successRate: rawData.successRate || rawSolution['成功率'] || base.data.successRate,
+            personnel: rawData.personnel || rawSolution['所需人员'] || base.data.personnel
+          }
+        };
+      }
+
+      function generateNextCaseId() {
+        const maxNum = caseLibrary.reduce((max, item) => {
+          const matched = String(item.id || '').match(/(\d+)$/);
+          const num = matched ? Number(matched[1]) : 0;
+          return Math.max(max, num);
+        }, 0);
+        return `sh-case-${String(maxNum + 1).padStart(3, '0')}`;
+      }
+
+      function ensureUniqueCaseId(caseId) {
+        const normalized = String(caseId || '').trim();
+        if (!normalized) {
+          return generateNextCaseId();
+        }
+        const exists = caseLibrary.some(item => item.id === normalized);
+        return exists ? generateNextCaseId() : normalized;
+      }
+
+      function getCaseById(caseId) {
+        return caseLibrary.find(item => item.id === caseId);
+      }
+
+      function exportWorkbook(sheetMap, filename) {
+        const workbook = XLSX.utils.book_new();
+        Object.entries(sheetMap).forEach(([sheetName, rows]) => {
+          const worksheet = XLSX.utils.json_to_sheet(Array.isArray(rows) ? rows : [rows]);
+          XLSX.utils.book_append_sheet(workbook, worksheet, String(sheetName).slice(0, 31) || 'Sheet1');
+        });
+        XLSX.writeFile(workbook, filename);
+      }
+
+      function buildCaseWorkbook(caseItem) {
+        const basicInfo = [{
+          '案例编号': caseItem.id,
+          '故障类型': faultTypeMap[caseItem.faultType] || caseItem.faultType,
+          '线路名称': caseItem.lineName,
+          '故障位置': caseItem.faultLocation,
+          '故障现象描述': caseItem.faultDesc,
+          '天气状况': weatherMap[caseItem.weather] || caseItem.weather,
+          '温度范围': tempMap[caseItem.temperature] || caseItem.temperature,
+          '关键词': (caseItem.keywords || []).join('、')
+        }];
+
+        const solution = caseItem.solution || {};
+        const solutionOverview = [{
+          '方案标题': solution.title || '',
+          '处理时间': solution.data?.processTime || '',
+          '成功率': solution.data?.successRate || '',
+          '所需人员': solution.data?.personnel || ''
+        }];
+
+        const steps = (solution.steps || []).map((item, index) => ({
+          '序号': index + 1,
+          '处理步骤': item
+        }));
+
+        const locationHandling = (solution.locationHandling || []).map((item, index) => ({
+          '序号': index + 1,
+          '位置处理建议': item
+        }));
+
+        const preventive = (solution.preventive || []).map((item, index) => ({
+          '序号': index + 1,
+          '预防措施': item
+        }));
+
+        return {
+          '案例信息': basicInfo,
+          '方案概览': solutionOverview,
+          '处理步骤': steps.length ? steps : [{ '序号': '', '处理步骤': '' }],
+          '位置建议': locationHandling.length ? locationHandling : [{ '序号': '', '位置处理建议': '' }],
+          '预防措施': preventive.length ? preventive : [{ '序号': '', '预防措施': '' }]
+        };
+      }
+
+      function downloadCase(caseItem) {
+        exportWorkbook(buildCaseWorkbook(caseItem), `${caseItem.id}.xlsx`);
+      }
+
+      function renderCaseTypeDistribution() {
+        const total = caseLibrary.length || 1;
+        caseTypeDistribution.innerHTML = '';
+
+        distributionOrder.forEach(type => {
+          const count = caseLibrary.filter(item => item.faultType === type).length;
+          const percent = caseLibrary.length === 0 ? 0 : Math.round((count / total) * 1000) / 10;
+          const row = document.createElement('div');
+          row.innerHTML = `
+            <div class="flex justify-between text-sm mb-1">
+              <span>${escapeHTML(faultTypeMap[type])}</span>
+              <span>${percent}%</span>
+            </div>
+            <div class="w-full bg-gray-200 rounded-full h-2">
+              <div class="bg-primary h-2 rounded-full" style="width: ${Math.min(percent, 100)}%"></div>
+            </div>
+          `;
+          caseTypeDistribution.appendChild(row);
+        });
+      }
+
+      function updateCaseStats() {
+        totalCases.textContent = caseLibrary.length;
+        modalCaseCount.textContent = caseLibrary.length;
+        inlineCaseCount.textContent = caseLibrary.length;
+        faultTypeCount.textContent = new Set(caseLibrary.map(item => item.faultType)).size;
+        lineCount.textContent = new Set(caseLibrary.map(item => item.lineName).filter(Boolean)).size;
+        renderCaseTypeDistribution();
+      }
+
+      function normalizeUploadedCase(raw) {
+        if (!raw || Array.isArray(raw) || typeof raw !== 'object') {
+          throw new Error('上传内容必须为单个案例对象');
+        }
+
+        const normalized = {
+          id: ensureUniqueCaseId(raw.id || raw['案例编号'] || raw['案例ID']),
+          faultType: raw.faultType || reverseFaultTypeMap[raw['故障类型']] || reverseFaultTypeMap[raw.faultTypeLabel] || '',
+          lineName: raw.lineName || raw['线路名称'] || '',
+          faultLocation: raw.faultLocation || raw['故障位置'] || '',
+          faultDesc: raw.faultDesc || raw['故障现象'] || raw['故障现象描述'] || '',
+          weather: raw.weather || reverseWeatherMap[raw['天气状况']] || reverseWeatherMap[raw['天气']] || reverseWeatherMap[raw.weatherLabel] || '',
+          temperature: raw.temperature || reverseTempMap[raw['温度范围']] || reverseTempMap[raw['温度']] || reverseTempMap[raw.temperatureLabel] || '',
+          keywords: Array.isArray(raw.keywords)
+            ? raw.keywords.map(item => String(item).trim()).filter(Boolean)
+            : buildKeywordsFromText(raw.keywords || raw['关键词'] || raw['关键字']),
+          solution: normalizeSolution(raw.solution || raw['解决方案'], raw.faultType || reverseFaultTypeMap[raw['故障类型']] || 'other')
+        };
+
+        if (!normalized.faultType || !normalized.lineName || !normalized.faultLocation || !normalized.faultDesc || !normalized.weather || !normalized.temperature) {
+          throw new Error('案例字段不完整');
+        }
+
+        if (!normalized.keywords.length) {
+          normalized.keywords = buildKeywordsFromText(normalized.faultDesc);
+        }
+
+        normalized.solution = normalizeSolution(raw.solution || raw['解决方案'], normalized.faultType);
+        return normalized;
+      }
+
+      function hideCaseDetailModal() {
+        caseDetailModal.classList.add('hidden');
+        caseDetailModal.classList.remove('flex');
+        activeDetailCaseId = null;
+        syncBodyScrollLock();
+      }
+
+      function openCaseDetail(caseId) {
+        const caseItem = typeof caseId === 'string' ? getCaseById(caseId) : caseId;
+        if (!caseItem) {
+          return;
+        }
+
+        activeDetailCaseId = caseItem.id;
+        caseDetailTitle.innerHTML = `<i class="fa fa-file-text-o text-primary mr-2"></i>${escapeHTML(caseItem.id)} - ${escapeHTML(caseItem.lineName)}`;
+        caseDetailContent.innerHTML = `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-gray-50 rounded-xl p-4">
+              <h4 class="font-bold text-gray-800 mb-3">基础信息</h4>
+              <div class="space-y-2 text-sm text-gray-600">
+                <p><span class="text-gray-400">故障类型：</span>${escapeHTML(faultTypeMap[caseItem.faultType] || caseItem.faultType)}</p>
+                <p><span class="text-gray-400">线路名称：</span>${escapeHTML(caseItem.lineName)}</p>
+                <p><span class="text-gray-400">故障位置：</span>${escapeHTML(caseItem.faultLocation)}</p>
+                <p><span class="text-gray-400">天气状况：</span>${escapeHTML(weatherMap[caseItem.weather] || caseItem.weather)}</p>
+                <p><span class="text-gray-400">温度范围：</span>${escapeHTML(tempMap[caseItem.temperature] || caseItem.temperature)}</p>
+              </div>
+            </div>
+            <div class="bg-primary/5 rounded-xl p-4">
+              <h4 class="font-bold text-gray-800 mb-3">处理建议概览</h4>
+              <div class="space-y-2 text-sm text-gray-600">
+                <p><span class="text-gray-400">方案标题：</span>${escapeHTML(caseItem.solution?.title || '未配置')}</p>
+                <p><span class="text-gray-400">处理时间：</span>${escapeHTML(caseItem.solution?.data?.processTime || '--')}</p>
+                <p><span class="text-gray-400">成功率：</span>${escapeHTML(caseItem.solution?.data?.successRate || '--')}</p>
+                <p><span class="text-gray-400">所需人员：</span>${escapeHTML(caseItem.solution?.data?.personnel || '--')}</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4 bg-white border border-gray-200 rounded-xl p-4">
+            <h4 class="font-bold text-gray-800 mb-3">故障现象</h4>
+            <p class="text-sm text-gray-600 leading-7">${escapeHTML(caseItem.faultDesc)}</p>
+          </div>
+
+          <div class="mt-4 bg-white border border-gray-200 rounded-xl p-4">
+            <h4 class="font-bold text-gray-800 mb-3">关键词</h4>
+            <div class="flex flex-wrap gap-2">
+              ${(caseItem.keywords || []).map(keyword => `<span class="px-2.5 py-1 rounded-full text-xs bg-primary/10 text-primary">${escapeHTML(keyword)}</span>`).join('') || '<span class="text-sm text-gray-400">暂无关键词</span>'}
+            </div>
+          </div>
+
+          <div class="mt-4 bg-white border border-gray-200 rounded-xl p-4">
+            <h4 class="font-bold text-gray-800 mb-3">推荐处理步骤</h4>
+            <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
+              ${(caseItem.solution?.steps || []).map(step => `<li>${escapeHTML(step)}</li>`).join('')}
+            </ol>
+          </div>
+        `;
+
+        caseDetailModal.classList.remove('hidden');
+        caseDetailModal.classList.add('flex');
+        syncBodyScrollLock();
+      }
+
+      function deleteCase(caseId) {
+        const index = caseLibrary.findIndex(item => item.id === caseId);
+        if (index === -1) {
+          return;
+        }
+
+        const caseItem = caseLibrary[index];
+        const confirmed = window.confirm(`确认删除案例 ${caseItem.id} 吗？删除后不可恢复。`);
+        if (!confirmed) {
+          return;
+        }
+
+        caseLibrary.splice(index, 1);
+        saveCaseLibrary(); // 保存到localStorage
+        updateCaseStats();
+        renderAllCasesViews();
+
+        if (activeDetailCaseId === caseId) {
+          hideCaseDetailModal();
+        }
+
+        const hasValidForm = faultType.value && faultDesc.value.trim() && weather.value && temperature.value;
+        if (hasValidForm) {
+          matchCases({
+            faultType: faultType.value,
+            lineName: lineName.value,
+            faultLocation: faultLocation.value.trim(),
+            faultDesc: faultDesc.value.trim(),
+            weather: weather.value,
+            temperature: temperature.value
+          });
+        }
+
+        alert(`案例 ${caseItem.id} 已删除`);
+      }
+
+      function createCaseCardElement(caseItem) {
+        const item = document.createElement('div');
+        item.className = 'border border-gray-200 rounded-xl p-4 hover:border-primary hover:shadow-sm transition-all';
+        item.innerHTML = `
+          <div class="flex items-start justify-between gap-3 mb-3">
+            <div>
+              <p class="text-xs text-gray-400 mb-1">案例编号：${escapeHTML(caseItem.id)}</p>
+              <h4 class="font-bold text-gray-800 leading-6">${escapeHTML(caseItem.lineName)}</h4>
+            </div>
+            <span class="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-xs bg-primary/10 text-primary">
+              ${escapeHTML(faultTypeMap[caseItem.faultType] || caseItem.faultType)}
+            </span>
+          </div>
+          <div class="space-y-2 text-sm text-gray-600">
+            <p><span class="text-gray-400">故障位置：</span>${escapeHTML(caseItem.faultLocation)}</p>
+            <p><span class="text-gray-400">天气 / 温度：</span>${escapeHTML(weatherMap[caseItem.weather] || '未知')} / ${escapeHTML(tempMap[caseItem.temperature] || '未知')}</p>
+            <p class="line-clamp-2"><span class="text-gray-400">故障现象：</span>${escapeHTML(caseItem.faultDesc)}</p>
+            <p><span class="text-gray-400">关键词：</span>${escapeHTML((caseItem.keywords || []).join('、'))}</p>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button type="button" class="view-case-btn px-3 py-2 rounded-lg border border-primary text-primary hover:bg-primary/5 transition-colors text-sm flex items-center">
+              <i class="fa fa-eye mr-2"></i>查看
+            </button>
+            <button type="button" class="download-case-btn px-3 py-2 rounded-lg border border-gray-300 text-gray-600 hover:border-primary hover:text-primary transition-colors text-sm flex items-center">
+              <i class="fa fa-download mr-2"></i>下载
+            </button>
+            <button type="button" class="delete-case-btn px-3 py-2 rounded-lg border border-danger text-danger hover:bg-danger/5 transition-colors text-sm flex items-center">
+              <i class="fa fa-trash mr-2"></i>删除
+            </button>
+          </div>
+        `;
+
+        item.querySelector('.view-case-btn').addEventListener('click', () => openCaseDetail(caseItem.id));
+        item.querySelector('.download-case-btn').addEventListener('click', () => downloadCase(caseItem));
+        item.querySelector('.delete-case-btn').addEventListener('click', () => deleteCase(caseItem.id));
+        return item;
+      }
+
+      function renderCaseCards(targetElement) {
+        if (!targetElement) {
+          return;
+        }
+
+        targetElement.innerHTML = '';
+
+        if (caseLibrary.length === 0) {
+          targetElement.innerHTML = `
+            <div class="col-span-full py-16 text-center text-gray-400">
+              <i class="fa fa-folder-open-o text-3xl mb-3"></i>
+              <p>当前暂无案例，请上传新的单个案例</p>
+            </div>
+          `;
+          return;
+        }
+
+        caseLibrary.forEach(caseItem => {
+          targetElement.appendChild(createCaseCardElement(caseItem));
+        });
+      }
+
+      function renderAllCasesViews() {
+        renderCaseCards(allCasesList);
+        renderCaseCards(allCasesInlineList);
+      }
+
+      function showAllCasesSection() {
+        renderAllCasesViews();
+        allCasesSection.classList.remove('hidden');
+        requestAnimationFrame(() => {
+          allCasesSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+
+      function hideAllCasesSection() {
+        allCasesSection.classList.add('hidden');
+      }
+
+      function openAllCasesModal() {
+        renderAllCasesViews();
+        allCasesModal.classList.remove('hidden');
+        allCasesModal.classList.add('flex');
+        syncBodyScrollLock();
+      }
+
+      function hideAllCasesModal() {
+        allCasesModal.classList.add('hidden');
+        allCasesModal.classList.remove('flex');
+        syncBodyScrollLock();
+      }
+
+      updateCaseStats();
+      
+      // 移动端菜单切换
+      mobileMenuBtn.addEventListener('click', function() {
+        mobileMenu.classList.toggle('hidden');
+      });
+
+      // 总案例数卡片点击后展示全部案例
+      totalCasesCard.addEventListener('click', openAllCasesModal);
+
+      // 顶部“案例库”导航点击后在页面中正常展开全部案例
+      caseLibraryNavLinks.forEach(link => {
+        link.addEventListener('click', function(event) {
+          event.preventDefault();
+          mobileMenu.classList.add('hidden');
+          showAllCasesSection();
+        });
+      });
+      hideAllCasesSectionBtn.addEventListener('click', hideAllCasesSection);
+      closeAllCasesModal.addEventListener('click', hideAllCasesModal);
+      allCasesModal.addEventListener('click', function(event) {
+        if (event.target === allCasesModal) {
+          hideAllCasesModal();
+        }
+      });
+
+      [uploadCaseBtn, uploadCaseBtnInline].forEach(button => {
+        button.addEventListener('click', function(event) {
+          event.stopPropagation();
+          addCaseModal.style.display = 'flex';
+        });
+      });
+
+      // 关闭新增案例弹窗
+      [closeAddCaseModal, addCaseCancelBtn].forEach(button => {
+        button.addEventListener('click', function() {
+          addCaseModal.style.display = 'none';
+          addCaseForm.reset();
+        });
+      });
+
+      // 点击弹窗外部关闭
+      addCaseModal.addEventListener('click', function(event) {
+        if (event.target === addCaseModal) {
+          addCaseModal.style.display = 'none';
+          addCaseForm.reset();
+        }
+      });
+
+      // 生成解决方案函数
+      function generateSolution(caseData) {
+        let solution = '';
+        
+        // 根据故障类型生成解决方案
+        switch(caseData.faultType) {
+          case 'lightning':
+            solution = '1. 检查线路绝缘子是否击穿\n2. 测试接地电阻\n3. 检查避雷器是否损坏\n4. 恢复供电后进行耐压试验';
+            break;
+          case 'external':
+            solution = '1. 清除线路附近的障碍物\n2. 检查线路是否有物理损伤\n3. 修复受损的导线或杆塔\n4. 加强线路巡查力度';
+            break;
+          case 'aging':
+            solution = '1. 更换老化的设备\n2. 对线路进行全面检修\n3. 建立设备定期维护制度\n4. 评估线路整体状况';
+            break;
+          case 'icing':
+            solution = '1. 进行线路除冰作业\n2. 检查线路张力和弧垂\n3. 测试绝缘子绝缘性能\n4. 加强覆冰监测';
+            break;
+          case 'galloping':
+            solution = '1. 安装防舞动装置\n2. 调整线路参数\n3. 加强线路巡查\n4. 制定舞动应急预案';
+            break;
+          default:
+            solution = '1. 现场勘察确定故障原因\n2. 制定针对性的修复方案\n3. 实施修复措施\n4. 验证修复效果';
+        }
+        
+        // 根据天气状况调整解决方案
+        if (caseData.weather === 'thunderstorm') {
+          solution += '\n\n特殊天气处理：\n1. 避免在雷暴天气进行高空作业\n2. 确保作业人员安全\n3. 待天气好转后再进行修复';
+        } else if (caseData.weather === 'snowy') {
+          solution += '\n\n特殊天气处理：\n1. 注意防滑防冻\n2. 确保设备和人员安全\n3. 采取适当的除雪措施';
+        }
+        
+        return solution;
+      }
+
+      // 新增案例表单提交
+      addCaseForm.addEventListener('submit', function(event) {
+        event.preventDefault();
+
+        // 收集表单数据
+        const formData = new FormData(addCaseForm);
+        const newCase = {
+          id: 'case_' + Date.now(),
+          faultType: formData.get('faultType'),
+          lineName: formData.get('lineName'),
+          faultLocation: formData.get('faultLocation'),
+          faultDesc: formData.get('faultDesc'),
+          keywords: formData.get('keywords') ? formData.get('keywords').split(',').map(k => k.trim()) : [],
+          weather: formData.get('weather'),
+          temperature: formData.get('temperature'),
+          voltage: formData.get('voltage'),
+          distance: formData.get('distance'),
+          faultPhase: formData.get('faultPhase'),
+          tripTime: formData.get('tripTime'),
+          createdAt: new Date().toISOString()
+        };
+
+        // 验证必填字段
+        if (!newCase.faultType || !newCase.lineName || !newCase.faultLocation || !newCase.weather || !newCase.temperature) {
+          alert('请填写所有必填字段');
+          return;
+        }
+
+        // 生成解决方案
+        newCase.solution = generateSolution(newCase);
+
+        // 添加到案例库
+        caseLibrary.unshift(newCase);
+        saveCaseLibrary(); // 保存到localStorage
+        updateCaseStats();
+        renderAllCasesViews();
+        if (!allCasesSection.classList.contains('hidden')) {
+          showAllCasesSection();
+        }
+
+        // 显示成功提示
+        alert(`案例 ${newCase.id} 添加成功`);
+
+        // 关闭弹窗并重置表单
+        addCaseModal.style.display = 'none';
+        addCaseForm.reset();
+      });
+
+      closeCaseDetailModal.addEventListener('click', hideCaseDetailModal);
+      caseDetailModal.addEventListener('click', function(event) {
+        if (event.target === caseDetailModal) {
+          hideCaseDetailModal();
+        }
+      });
+      caseDetailDownloadBtn.addEventListener('click', function() {
+        const caseItem = getCaseById(activeDetailCaseId);
+        if (caseItem) {
+          downloadCase(caseItem);
+        }
+      });
+      caseDetailDeleteBtn.addEventListener('click', function() {
+        if (activeDetailCaseId) {
+          deleteCase(activeDetailCaseId);
+        }
+      });
+      document.addEventListener('keydown', function(event) {
+        if (event.key !== 'Escape') {
+          return;
+        }
+        if (!caseDetailModal.classList.contains('hidden')) {
+          hideCaseDetailModal();
+          return;
+        }
+        if (!allCasesModal.classList.contains('hidden')) {
+          hideAllCasesModal();
+        }
+      });
+      
+      // 3. 相似度匹配算法（核心：仅基于故障类型、故障现象、天气、温度）
+      function calculateSimilarity(inputCase, libraryCase) {
+        let score = 0;
+        
+        // 权重配置：故障类型(40%) > 关键词(30%) > 天气(15%) > 温度(15%)
+        const weights = {
+          faultType: 40,
+          keywords: 30,
+          weather: 15,
+          temperature: 15
+        };
+        
+        // 1. 故障类型匹配（完全匹配得满分）
+        if (inputCase.faultType === libraryCase.faultType) {
+          score += weights.faultType;
+        }
+        
+        // 2. 关键词匹配（从故障现象描述提取，计算重合度）
+        if (inputCase.keywords && inputCase.keywords.length > 0) {
+          const matchKeywords = inputCase.keywords.filter(keyword => 
+            libraryCase.keywords.some(libraryKey => libraryKey.includes(keyword) || keyword.includes(libraryKey))
+          );
+          const keywordScore = (matchKeywords.length / inputCase.keywords.length) * weights.keywords;
+          score += keywordScore;
+        }
+        
+        // 3. 天气状况匹配（完全匹配得分）
+        if (inputCase.weather && inputCase.weather === libraryCase.weather) {
+          score += weights.weather;
+        }
+        
+        // 4. 温度范围匹配（完全匹配得分）
+        if (inputCase.temperature && inputCase.temperature === libraryCase.temperature) {
+          score += weights.temperature;
+        }
+        
+        // 返回百分比（保留1位小数）
+        return Math.round(score * 10) / 10;
+      }
+      
+      // 4. 案例匹配主函数
+      function matchCases(inputCase) {
+        // 显示加载状态
+        mapLoading.classList.remove('hidden');
+        
+        // 从输入描述中提取关键词（按中文逗号、空格、顿号分割）
+        const descKeywords = inputCase.faultDesc 
+          ? inputCase.faultDesc.split(/，| |、|；/).filter(word => word.length > 1) 
+          : [];
+        
+        // 构建完整输入案例对象（含提取的关键词，线路和位置仅用于解决方案）
+        const completeInputCase = {
+          ...inputCase,
+          keywords: descKeywords
+        };
+        
+        // 计算与案例库中每个案例的相似度（100条案例快速计算）
+        const matchedCases = caseLibrary.map(libraryCase => {
+          const similarity = calculateSimilarity(completeInputCase, libraryCase);
+          return {
+            ...libraryCase,
+            similarity: similarity
+          };
+        })
+        // 过滤相似度≥50%的案例，按相似度降序排序
+        .filter(caseItem => caseItem.similarity >= 50)
+        .sort((a, b) => b.similarity - a.similarity);
+        
+        // 模拟0.8秒加载时间
+        setTimeout(() => {
+          // 隐藏加载状态
+          mapLoading.classList.add('hidden');
+          
+          // 更新匹配统计
+          matchedCount.textContent = matchedCases.length;
+          maxSimilarity.textContent = matchedCases.length > 0 ? `${matchedCases[0].similarity}%` : '--';
+          
+          // 显示匹配结果或无结果提示
+          if (matchedCases.length > 0) {
+            noResult.classList.add('hidden');
+            resultList.classList.remove('hidden');
+            renderResultList(matchedCases);
+            
+            // 渲染基因图谱（基于4个核心匹配因素）
+            renderGeneMap(completeInputCase, matchedCases[0]);
+            
+            // 默认显示第一个匹配案例的解决方案（结合输入的线路和位置）
+            showSolution(matchedCases[0], completeInputCase.lineName, completeInputCase.faultLocation);
+          } else {
+            noResult.classList.remove('hidden');
+            resultList.classList.add('hidden');
+            solutionCard.classList.add('hidden');
+            
+            // 渲染空图谱
+            renderEmptyGeneMap();
+          }
+        }, 800);
+      }
+      
+      // 5. 渲染匹配结果列表
+      function renderResultList(matchedCases) {
+        resultList.innerHTML = '';
+        
+        // 最多显示10条匹配结果（避免列表过长）
+        const displayCases = matchedCases.slice(0, 10);
+        
+        displayCases.forEach(caseItem => {
+          // 相似度等级样式
+          let similarityClass = '';
+          if (caseItem.similarity >= 90) {
+            similarityClass = 'bg-success/10 text-success';
+          } else if (caseItem.similarity >= 70) {
+            similarityClass = 'bg-warning/10 text-warning';
+          } else {
+            similarityClass = 'bg-primary/10 text-primary';
+          }
+          
+          const caseCard = document.createElement('div');
+          caseCard.className = 'case-card border border-gray-200 rounded-lg p-4 cursor-pointer hover:border-primary';
+          caseCard.innerHTML = `
+            <div class="flex justify-between items-start mb-2">
+              <h4 class="font-bold text-gray-800 line-clamp-1">${caseItem.lineName}</h4>
+              <span class="px-2 py-0.5 rounded-full text-xs font-medium ${similarityClass}">
+                相似度 ${caseItem.similarity}%
+              </span>
+            </div>
+            <div class="text-sm text-gray-600 mb-2">
+              <span class="inline-block bg-gray-50 px-2 py-0.5 rounded text-xs mr-2 mb-1">
+                ${faultTypeMap[caseItem.faultType]}
+              </span>
+              <span class="inline-block bg-gray-50 px-2 py-0.5 rounded text-xs mr-2 mb-1">
+                ${caseItem.faultLocation}
+              </span>
+            </div>
+            <p class="text-sm text-gray-500 line-clamp-2 mb-3">
+              ${caseItem.faultDesc}
+            </p>
+            <div class="flex justify-between text-xs text-gray-400">
+              <span>天气：${weatherMap[caseItem.weather] || '未知'}</span>
+              <span>温度：${tempMap[caseItem.temperature] || '未知'}</span>
+            </div>
+          `;
+          
+          // 点击案例卡片显示解决方案（传递案例的线路和位置，优先使用用户输入的）
+          caseCard.addEventListener('click', () => {
+            // 移除其他卡片的选中状态
+            document.querySelectorAll('.case-card').forEach(card => {
+              card.classList.remove('border-primary', 'bg-primary/5');
+            });
+            // 添加当前卡片的选中状态
+            caseCard.classList.add('border-primary', 'bg-primary/5');
+            
+            // 显示解决方案：优先使用用户输入的线路和位置，若无则使用案例的
+            const userLine = lineName.value || caseItem.lineName;
+            const userLocation = faultLocation.value.trim() || caseItem.faultLocation;
+            showSolution(caseItem, userLine, userLocation);
+            
+            // 更新图谱高亮
+            renderGeneMap(null, caseItem);
+          });
+          
+          resultList.appendChild(caseCard);
+        });
+        
+        // 如果匹配结果超过10条，显示更多提示
+        if (matchedCases.length > 10) {
+          const moreItem = document.createElement('div');
+          moreItem.className = 'text-center py-2 text-sm text-primary cursor-pointer hover:underline';
+          moreItem.textContent = `共找到${matchedCases.length}条匹配案例，点击查看更多`;
+          resultList.appendChild(moreItem);
+        }
+      }
+      
+      // 6. 显示解决方案（重点：结合线路名称和故障位置）
+      function showSolution(caseItem, userLine, userLocation) {
+        activeMatchedCase = caseItem;
+        activeInputCase = {
+          lineName: userLine || '',
+          faultLocation: userLocation || ''
+        };
+        solutionCard.classList.remove('hidden');
+        solutionCard.classList.add('fade-in');
+        
+        const solution = caseItem.solution;
+        const hasSpecificLocation = !!userLocation && userLocation !== '请输入故障位置（可选）';
+        
+        // 生成位置针对性处理建议
+        let locationHandlingHtml = '';
+        if (hasSpecificLocation) {
+          // 分析位置特征，匹配对应的处理建议
+          let targetHandling = solution.locationHandling[0]; // 默认第一条
+          
+          if (userLocation.includes('变电站')) {
+            targetHandling = solution.locationHandling.find(item => item.includes('变电站')) || targetHandling;
+          } else if (userLocation.includes('沿海')) {
+            targetHandling = solution.locationHandling.find(item => item.includes('沿海')) || targetHandling;
+          } else if (userLocation.includes('山区')) {
+            targetHandling = solution.locationHandling.find(item => item.includes('山区')) || targetHandling;
+          } else if (userLocation.includes('城市') || userLocation.includes('城区')) {
+            targetHandling = solution.locationHandling.find(item => item.includes('城市') || item.includes('城区')) || targetHandling;
+          } else if (userLocation.includes('开阔')) {
+            targetHandling = solution.locationHandling.find(item => item.includes('开阔')) || targetHandling;
+          }
+          
+          locationHandlingHtml = `
+            <div class="mt-4 bg-primary/5 p-3 rounded-lg">
+              <h5 class="font-medium text-gray-700 mb-2 flex items-center">
+                <i class="fa fa-map-marker text-primary mr-2"></i>位置针对性处理建议（${userLocation}）
+              </h5>
+              <p class="text-gray-600 text-sm">${targetHandling}</p>
+              ${userLine ? `<p class="text-gray-500 text-xs mt-2">适用线路：${userLine}</p>` : ''}
+            </div>
+          `;
+        } else {
+          locationHandlingHtml = `
+            <div class="mt-4 bg-gray-50 p-3 rounded-lg">
+              <h5 class="font-medium text-gray-700 mb-2 flex items-center">
+                <i class="fa fa-map-marker text-gray-500 mr-2"></i>通用位置处理建议
+              </h5>
+              <ul class="list-disc list-inside text-gray-600 text-sm space-y-1">
+                ${solution.locationHandling.slice(0, 2).map(item => `<li>${item.replace('若故障点位于', '').replace('：', '，')}</li>`).join('')}
+                <li>建议补充具体故障位置，获取更精准的针对性处理方案</li>
+              </ul>
+            </div>
+          `;
+        }
+        
+        solutionContent.innerHTML = `
+          <h4 class="text-lg font-bold text-gray-800">${solution.title}</h4>
+          
+          <div class="mt-3">
+            <h5 class="font-medium text-gray-700 mb-2 flex items-center">
+              <i class="fa fa-list-ol text-primary mr-2"></i>通用处理步骤
+            </h5>
+            <ul class="list-decimal list-inside text-gray-600 space-y-1 pl-2">
+              ${solution.steps.map(step => `<li>${step}</li>`).join('')}
+            </ul>
+          </div>
+          
+          ${locationHandlingHtml}
+          
+          <div class="mt-4">
+            <h5 class="font-medium text-gray-700 mb-2 flex items-center">
+              <i class="fa fa-shield text-primary mr-2"></i>预防措施
+            </h5>
+            <ul class="list-disc list-inside text-gray-600 space-y-1 pl-2">
+              ${solution.preventive.map(measure => `<li>${measure}</li>`).join('')}
+            </ul>
+          </div>
+          
+          <div class="mt-4 grid grid-cols-3 gap-2 bg-gray-50 rounded-lg p-3">
+            <div>
+              <p class="text-xs text-gray-500">处理时间</p>
+              <p class="font-medium">${solution.data.processTime}</p>
+            </div>
+            <div>
+              <p class="text-xs text-gray-500">成功率</p>
+              <p class="font-medium text-success">${solution.data.successRate}</p>
+            </div>
+            <div>
+              <p class="text-xs text-gray-500">所需人员</p>
+              <p class="font-medium">${solution.data.personnel}</p>
+            </div>
+          </div>
+        `;
+      }
+      
+      function downloadSolutionWorkbook() {
+        if (!activeMatchedCase) {
+          alert('请先完成案例匹配，再下载完整方案');
+          return;
+        }
+
+        const workbookData = buildCaseWorkbook({
+          ...activeMatchedCase,
+          lineName: activeInputCase?.lineName || activeMatchedCase.lineName,
+          faultLocation: activeInputCase?.faultLocation || activeMatchedCase.faultLocation
+        });
+
+        workbookData['方案概览'][0]['下载类型'] = '完整方案';
+        exportWorkbook(workbookData, `${activeMatchedCase.id}_完整方案.xlsx`);
+      }
+
+      // 7. 渲染基因图谱（基于4个核心匹配因素：故障类型、故障现象、天气、温度）
+      function renderGeneMap(inputCase, matchedCase) {
+        const svgContainer = document.getElementById('gene-map');
+        svgContainer.innerHTML = '';
+        
+        // 创建SVG
+        const width = svgContainer.clientWidth;
+        const height = svgContainer.clientHeight;
+        
+        const svg = d3.select('#gene-map')
+          .append('svg')
+          .attr('width', width)
+          .attr('height', height);
+        
+        // 图谱数据：当前案例 + 匹配案例 + 4个匹配因素节点
+        const nodes = [
+          { id: 'input', name: '当前案例', type: 'input', group: 1 },
+          { id: matchedCase.id, name: '匹配案例', type: 'matched', group: 2 },
+          { id: 'faultType', name: `故障类型：${faultTypeMap[matchedCase.faultType]}`, type: 'factor', group: 3 },
+          { id: 'weather', name: `天气：${weatherMap[matchedCase.weather]}`, type: 'factor', group: 3 },
+          { id: 'temperature', name: `温度：${tempMap[matchedCase.temperature]}`, type: 'factor', group: 3 },
+          { id: 'keywords', name: '故障现象', type: 'factor', group: 3 }
+        ];
+        
+        // 链接数据：当前案例-各因素-匹配案例
+        const links = [
+          { source: 'input', target: 'faultType', value: 1 },
+          { source: 'input', target: 'weather', value: 1 },
+          { source: 'input', target: 'temperature', value: 1 },
+          { source: 'input', target: 'keywords', value: 1 },
+          { source: matchedCase.id, target: 'faultType', value: 1 },
+          { source: matchedCase.id, target: 'weather', value: 1 },
+          { source: matchedCase.id, target: 'temperature', value: 1 },
+          { source: matchedCase.id, target: 'keywords', value: 1 }
+        ];
+        
+        // 创建力导向图
+        const simulation = d3.forceSimulation(nodes)
+          .force('link', d3.forceLink(links).id(d => d.id).distance(80))
+          .force('charge', d3.forceManyBody().strength(-400))
+          .force('center', d3.forceCenter(width / 2, height / 2))
+          .force('collision', d3.forceCollide().radius(60));
+        
+        // 绘制链接
+        const link = svg.append('g')
+          .selectAll('line')
+          .data(links)
+          .enter()
+          .append('line')
+          .attr('class', d => d.source.type === 'input' || d.target.type === 'input' ? 'link highlight' : 'link')
+          .attr('stroke-width', 2);
+        
+        // 绘制节点
+        const node = svg.append('g')
+          .selectAll('g')
+          .data(nodes)
+          .enter()
+          .append('g')
+          .attr('class', 'node')
+          .call(d3.drag()
+            .on('start', dragstarted)
+            .on('drag', dragged)
+            .on('end', dragended));
+        
+        // 节点圆圈
+        node.append('circle')
+          .attr('r', d => {
+            if (d.type === 'input') return 16; // 当前案例节点最大
+            if (d.type === 'matched') return 14; // 匹配案例节点
+            return 10; // 匹配因素节点
+          })
+          .attr('fill', d => {
+            if (d.type === 'input') return '#165DFF'; // 蓝色：当前案例
+            if (d.type === 'matched') return '#00B42A'; // 绿色：匹配案例
+            return '#FF7D00'; // 橙色：匹配因素（环境因素）
+          });
+        
+        // 节点文本（因素节点文本换行处理）
+        node.append('text')
+          .attr('dx', d => d.type === 'factor' ? 15 : 20)
+          .attr('dy', '.35em')
+          .text(d => d.name.length > 8 && d.type === 'factor' ? d.name.slice(0, 8) + '...' : d.name)
+          .attr('font-size', d => d.type === 'factor' ? 11 : 12)
+          .attr('fill', '#374151');
+        
+        // 相似度文本（只有匹配案例显示）
+        node.filter(d => d.type === 'matched')
+          .append('text')
+          .attr('dx', 20)
+          .attr('dy', 18)
+          .text(`相似度: ${matchedCase.similarity}%`)
+          .attr('font-size', 11)
+          .attr('fill', '#00B42A');
+        
+        // 力导向图更新
+        simulation.on('tick', () => {
+          link
+            .attr('x1', d => d.source.x)
+            .attr('y1', d => d.source.y)
+            .attr('x2', d => d.target.x)
+            .attr('y2', d => d.target.y);
+          
+          node
+            .attr('transform', d => `translate(${d.x},${d.y})`);
+        });
+        
+        // 拖拽函数
+        function dragstarted(event, d) {
+          if (!event.active) simulation.alphaTarget(0.3).restart();
+          d.fx = d.x;
+          d.fy = d.y;
+        }
+        
+        function dragged(event, d) {
+          d.fx = event.x;
+          d.fy = event.y;
+        }
+        
+        function dragended(event, d) {
+          if (!event.active) simulation.alphaTarget(0);
+          d.fx = null;
+          d.fy = null;
+        }
+      }
+      
+      // 8. 渲染空图谱（无匹配案例时）
+      function renderEmptyGeneMap() {
+        const svgContainer = document.getElementById('gene-map');
+        svgContainer.innerHTML = '';
+        
+        const width = svgContainer.clientWidth;
+        const height = svgContainer.clientHeight;
+        
+        const svg = d3.select('#gene-map')
+          .append('svg')
+          .attr('width', width)
+          .attr('height', height);
+        
+        // 绘制空状态提示
+        svg.append('text')
+          .attr('x', width / 2)
+          .attr('y', height / 2)
+          .attr('text-anchor', 'middle')
+          .attr('font-size', 14)
+          .attr('fill', '#9CA3AF')
+          .text('暂无匹配案例，请调整故障核心信息');
+      }
+      
+      downloadSolutionBtn.addEventListener('click', downloadSolutionWorkbook);
+
+      // 9. 匹配按钮点击事件（基于FP-Growth算法）
+      matchBtn.addEventListener('click', function() {
+        // 获取表单输入值
+        const inputFaultType = faultType.value;
+        const inputLineName = lineName.value;
+        const inputFaultLocation = faultLocation.value.trim();
+        const inputFaultDesc = faultDesc.value.trim();
+        const inputWeather = weather.value;
+        const inputTemperature = temperature.value;
+        
+        // 表单验证：仅验证必选项（故障类型、故障现象、天气、温度）
+        if (!inputFaultType) {
+          alert('请选择故障类型');
+          return;
+        }
+        if (!inputFaultDesc) {
+          alert('请描述故障现象');
+          return;
+        }
+        if (!inputWeather) {
+          alert('请选择天气状况');
+          return;
+        }
+        if (!inputTemperature) {
+          alert('请选择温度范围');
+          return;
+        }
+        
+        // 显示加载状态
+        mapLoading.classList.remove('hidden');
+        
+        // 步骤1：提取输入特征（转换为FP-Growth所需的特征项）
+        const inputFeatures = [
+          faultTypeMap[inputFaultType],  // 故障类型（中文）
+          ...inputFaultDesc.split(/，| |、|；/).filter(word => word.length > 1), // 从故障描述提取关键词
+          weatherMap[inputWeather],      // 天气（中文）
+          tempMap[inputTemperature],     // 温度（中文）
+          inputLineName ? inputLineName.split('（')[0] : '' // 线路名称（简化，可选）
+        ].filter(Boolean); // 过滤空值
+        
+        // 构建完整输入案例对象（线路和位置仅用于解决方案）
+        const completeInputCase = {
+          faultType: inputFaultType,
+          lineName: inputLineName,
+          faultLocation: inputFaultLocation,
+          faultDesc: inputFaultDesc,
+          weather: inputWeather,
+          temperature: inputTemperature,
+          keywords: inputFeatures // 提取的特征作为关键词
+        };
+        
+        // 步骤4：调用FP-Growth匹配（模拟异步，避免界面卡顿）
+        setTimeout(() => {
+          // 核心：替换原有匹配逻辑为FP-Growth
+          const matchedCases = matchCaseByFPGrowth(inputFeatures, caseLibrary, 2, 0.7);
+          
+          // 隐藏加载状态
+          mapLoading.classList.add('hidden');
+          
+          // 更新匹配统计
+          matchedCount.textContent = matchedCases.length;
+          maxSimilarity.textContent = matchedCases.length > 0 ? matchedCases[0].similarity : '--';
+          
+          // 显示匹配结果或无结果提示
+          if (matchedCases.length > 0) {
+            noResult.classList.add('hidden');
+            resultList.classList.remove('hidden');
+            
+            // 渲染匹配结果列表（使用原有的渲染函数）
+            renderResultList(matchedCases);
+            
+            // 渲染基因图谱（基于4个核心匹配因素）
+            renderGeneMap(completeInputCase, matchedCases[0]);
+            
+            // 默认显示第一个匹配案例的解决方案（结合输入的线路和位置）
+            showSolution(matchedCases[0], completeInputCase.lineName, completeInputCase.faultLocation);
+          } else {
+            noResult.classList.remove('hidden');
+            resultList.classList.add('hidden');
+            solutionCard.classList.add('hidden');
+            
+            // 渲染空图谱
+            renderEmptyGeneMap();
+          }
+        }, 800); // 模拟0.8秒加载时间
+        
+        // 滚动到匹配结果区域（移动端）
+        if (window.innerWidth < 1024) {
+          document.getElementById('match-result').scrollIntoView({ behavior: 'smooth' });
+        }
+      });
+    });
+  </script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"7939e04a4baf43c8b86a560f74aac60e","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"1c1c7799c54e46349cc23295b5e08299","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"7939e04a4baf43c8b86a560f74aac60e","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"1c1c7799c54e46349cc23295b5e08299","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"7939e04a4baf43c8b86a560f74aac60e","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"1c1c7799c54e46349cc23295b5e08299","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"7939e04a4baf43c8b86a560f74aac60e","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"1c1c7799c54e46349cc23295b5e08299","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
